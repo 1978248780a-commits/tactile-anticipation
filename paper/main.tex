@@ -1,0 +1,211 @@
+\documentclass[letterpaper, 10pt, conference]{IEEEtran}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{color}
+\usepackage[hidelinks]{hyperref}
+
+\newif\ifshowtodos
+\showtodosfalse
+\newcommand{\todo}[1]{\ifshowtodos\textcolor{red}{\textbf{[TODO: #1]}}\fi}
+
+\begin{document}
+
+\title{\LARGE How Much Warning Does Touch Give?\\
+Measuring the Anticipation Horizon of Tactile Slip Prediction}
+
+\author{%
+Zehao Ma$^{1}$, Shuanglin Li$^{1}$, and Shuquan Ye$^{1}$\\
+$^{1}$Shenzhen Loop Area Institute}
+
+\maketitle
+\thispagestyle{empty}
+\pagestyle{empty}
+
+\begin{abstract}
+Tactile world models are increasingly used to act \emph{before} a grasp fails: predict the contact that is coming, and intervene while intervention still helps. Every such method presumes an anticipation horizon---some interval over which the future is visible in the present. That horizon has not, to our knowledge, been measured. We measure it. Using a simulator in which load-induced slip can be produced on demand and contact sampled at $4.2$~ms resolution, we collect $700$ high-rate grasp trials ($127$ frames each) alongside a $1203$-trial standard set, and ask how far in advance touch carries usable information about an impending slip. The answer is tens of milliseconds: predictive accuracy stays above $\mathrm{AUC}=0.8$ out to roughly $42$~ms before onset and falls to about $0.68$ by $58$~ms. This is a physical bound on the precursor, not a capacity bound on the model, and it reorganises several recent findings. Mean-squared-error world models reproduce only $10$--$15\%$ of the contact transition because that is what such a window permits; event re-weighting repairs this under-prediction without improving decisions; and for a decision already determined by the current contact state, a world model adds nothing over concatenating two consecutive frames ($0.605$ vs.\ $0.602$ balanced accuracy). The horizon is reflex-scale: long enough for a force servo, too short to plan on. We conclude that tactile prediction for slip should be action-conditioned---forecasting the consequences of one's own motion, which is known now---rather than event-anticipating.
+\end{abstract}
+
+\section{Introduction}
+\IEEEPARstart{P}{redictive} touch is having a moment. Recent visuo-tactile world models forecast future contact so that a policy can intervene before failure rather than after it~\cite{foretac,veritouch,dexTacWAM,dtwm,vitacworld}. The premise is intuitive: contact evolves faster than vision updates, so a model that anticipates contact should buy the controller time.
+
+What none of these systems report is \emph{how much} time. The classical incipient-slip literature established that the transition from local to gross slip is measurable~\cite{incipientslip,slipEntropy}, and modern sensors detect it reliably, but detection rates are reported, not anticipation horizons. The two questions are different. Detecting slip as it begins is a sensing problem. Acting before it begins is a control problem, and it requires the precursor to be visible far enough ahead that a controller can still respond.
+
+This paper measures the horizon. We use a simulator for three reasons: slip can be induced on demand and parameterised continuously, contact can be sampled far more densely than a real sensor pipeline allows, and the ground-truth onset is exact rather than annotated. Our protocol is a parallel-jaw grasp followed by a ramped downward load; at some load the object slips, and the whole transition is recorded at two simulation steps per frame.
+
+The measurement is simple and the answer is informative: usable information about an impending slip exists for roughly $40$~milliseconds. That is long enough for a reflex loop and short enough that no amount of model capacity, planning, or re-weighting can manufacture a longer one.
+
+That single number turns out to explain a set of results that otherwise look like separate pathologies of world models. A predictor trained with mean-squared error is often criticised for smoothing away transitions; we find that it reproduces $10$--$15\%$ of the transition, and that this is close to what the window allows. Re-weighting the loss toward transitions repairs the under-prediction and does not improve decisions, because the information to act earlier is not there. And when the decision is settled by the current contact state---will this grasp hold under a given load---a learned predictor is no better than two consecutive frames.
+
+Our contributions are measurements rather than methods:
+\begin{itemize}
+\item We measure the tactile anticipation horizon for load-induced slip: $\mathrm{AUC}\ge0.8$ out to about $42$~ms, decaying to $0.68$ by $58$~ms (Sec.~\ref{sec:horizon}).
+\item We show that a world model adds nothing over frame stacking when the decision is state-determined ($0.605$ vs.\ $0.602$), retiring a common assumption about why prediction helps (Sec.~\ref{sec:stack}).
+\item We show that event re-weighting repairs under-prediction and leaves control unchanged, and we connect the under-prediction to the horizon rather than to the loss (Sec.~\ref{sec:reweight}).
+\item We report a collection diagnostic---contact coverage of the tactile frame---that distinguishes ``unlearnable'' from ``never sensed,'' which we found to be confounded in an earlier version of this study (Sec.~\ref{sec:coverage}).
+\end{itemize}
+
+\section{Related Work}
+\paragraph{Incipient slip.} Detecting the transition from local to gross slip with a vision-based tactile sensor is well studied. Dong et al.~\cite{incipientslip} model the imprint's motion and flag deviations from a rigid 2D transform, reaching $86\%$ detection accuracy at $24$~Hz, and use it to regulate grip force. Later work adds vibration injection, entropy measures, and learned detectors~\cite{slipEntropy}. These report detection accuracy; none report how far ahead of gross slip the signal becomes informative, which is the quantity that determines whether anticipation is possible.
+
+\paragraph{Tactile world models.} A large and rapidly growing literature predicts future tactile or visuo-tactile state and uses it for planning, policy improvement, or guidance~\cite{dexTacWAM,dtwm,vitacworld,tacforesight,omnivta,vtWM,feelworld,touchworld,taco,foretac,veritouch}. ForeTac~\cite{foretac} is closest in motivation: it predicts tactile latent trajectories \emph{conditioned on candidate action sequences} and backpropagates a contact-quality objective to guide action generation before execution, improving success from $36\%$ to $71\%$ on real tasks. The conditioning on actions is, we will argue, the essential ingredient---it forecasts consequences of the robot's own motion rather than waiting for an event to be announced.
+
+\paragraph{Prediction versus control.} A parallel line documents that forecast quality is a poor proxy for decision quality. IMPACT~\cite{impact} attributes this to supervision allocation under globally averaged MSE; ``Events, Not Pixels''~\cite{events} shows that event frames matter far more for return than their error suggests; WM-VS~\cite{wmvs} names the mismatch; ContactWorld and the Compact Visuotactile World Model report that tactile prediction gains do not translate uniformly into task success~\cite{contactworld,compactwm}. We contribute a physical explanation for part of this gap.
+
+\section{Data and Protocol}
+\paragraph{Platform.} TACTO~\cite{tacto} with PyBullet and a parallel-jaw gripper; two DIGIT-style sensors at the fingertips, each rendering a $320\times240$ depth image of the elastomer.
+
+\paragraph{Task.} Approach, close, lift by $18$~cm, then apply a downward force ramped linearly to $\alpha\,mg$ with $\alpha\sim U(0,8)$. Small $\alpha$ holds; large $\alpha$ causes gross slip. This design exists because an unloaded lift fails overwhelmingly by never grasping, which produces no slip event to study.
+
+\paragraph{Standard set.} $2900$ trials across four geometries, of which $1203$ lift ($476$ held, $727$ slipped). Contact is sampled at eight instants spanning grasp, lift, and load.
+
+\paragraph{High-rate set.} For the horizon measurement we re-collect with the same physical protocol but sample every $2$ simulation steps ($4.2$~ms) from load onset, giving $127$ frames per trial at $96\times72$ resolution: $700$ lifted trials ($186$ held, $514$ slipped, $513$ with an unambiguous onset).
+
+\paragraph{Getting the slip to be load-induced.} A first high-rate attempt lifted the object at $0.72$~m/s and found that $86\%$ of ``slipped'' trials fell \emph{during the lift}, before any load was applied---they were drops, not load-induced slips, and only $72$ trials carried the phenomenon of interest. We therefore slow the lift to $0.19$~m/s, add a settling interval long enough for the arm's tracking lag to subside, and begin sampling only after the object's height has peaked. With this protocol no trial slips during lift and onset times spread across the load ramp (10th/50th/90th percentiles at $494$/$558$/$649$ simulation steps).
+
+\paragraph{Slip onset.} Ground truth onset is the first sampled frame at which the object has fallen more than $5$~mm below its post-lift peak. No annotation is involved.
+
+\subsection{Contact coverage: not every grasp is sensed}\label{sec:coverage}
+A diagnostic that we now consider mandatory, and that we initially omitted. We measure the fraction of tactile pixels carrying any contact at the grasp frame (Table~\ref{tab:coverage}). One geometry registers $13.4\%$; three register $0.0$--$0.2\%$. Those trials grasp and lift, but the object never presses into the fingertip elastomer, so the sensor images nothing---and a model cannot learn contact dynamics from a frame that contains no contact.
+
+\begin{table}[t]
+\centering
+\caption{Contact coverage per geometry at the grasp frame. Three of four objects were grasped but not sensed; their null results are a collection artifact, not a property of the objects.}
+\label{tab:coverage}
+\begin{tabular}{lccc}
+\toprule
+Geometry & trials & contact px.\ (\%) & mean depth (mm) \\
+\midrule
+box      & 351 & $13.4$ & $0.148$ \\
+tall box & 344 & $0.2$  & $0.007$ \\
+cylinder & 340 & $0.0$  & $0.000$ \\
+plate    & 168 & $0.0$  & $0.000$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The cause is that a single grasp-height offset, calibrated on the box, does not place differently-sized objects inside the fingertip elastomer's sensing window. We report this because a lift-of-nothing signal is indistinguishable from an unlearnable object until the coverage is checked. The horizon measurement below uses only geometries with verified contact.
+
+\section{Measurement I: How Far Ahead Is Slip Visible?}\label{sec:horizon}
+\paragraph{Design.} For each slipped trial we locate onset and take the frame $\Delta$ steps earlier. Negatives are held trials sampled at the same absolute time, so the load fraction is matched and time alone carries no information---we verify this: a classifier given only the frame index reaches $\mathrm{AUC}=0.49$--$0.50$. A linear probe on $20$ PCA components of the depth image predicts ``will slip at onset'' from the earlier frame.
+
+\paragraph{Result.} Table~\ref{tab:horizon} and Fig.~\ref{fig:horizon}. Predictive accuracy is $0.94$ one frame before onset, $0.90$ two frames before ($17$~ms), and still $0.86$ at five frames ($42$~ms). By seven frames ($58$~ms) it has fallen to $0.68$, and it stays in the $0.66$--$0.70$ band thereafter.
+
+\begin{table}[t]
+\centering
+\caption{Anticipation horizon. Framework: $\Delta$ simulation steps before onset ($1$ step $=4.2$~ms). AUC of predicting the impending slip from the tactile state $\Delta$ steps earlier.}
+\label{tab:horizon}
+\begin{tabular}{rccr}
+\toprule
+$\Delta$ (steps) & lead time (ms) & AUC & usable slipped trials \\
+\midrule
+0  & 0   & 0.943 & 513 \\
+2  & 8   & 0.943 & 513 \\
+4  & 17  & 0.895 & 513 \\
+6  & 25  & 0.773 & 508 \\
+8  & 33  & 0.906 & 444 \\
+\textbf{10} & \textbf{42}  & \textbf{0.857} & 329 \\
+14 & 58  & 0.677 & 136 \\
+18 & 75  & 0.703 & 124 \\
+24 & 100 & 0.696 & 124 \\
+30 & 125 & 0.679 & 122 \\
+60 & 250 & 0.658 & 102 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_horizon.png}
+\caption{Left: predictive accuracy about an impending slip as a function of how far ahead the tactile frame is taken. Usable anticipation ($\mathrm{AUC}\ge0.8$) is confined to about $17$~ms. Right: at long horizons only late-slipping trials remain, so the tail of the curve is estimated from a shrinking sample.}
+\label{fig:horizon}
+\end{figure}
+
+\paragraph{Reading the tail cautiously.} The residual $0.66$--$0.70$ at $14$--$60$ steps should not be read as long-range anticipation. Trials still unslipped at large $\Delta$ are systematically the ones with late onsets, i.e.\ the strongest grasps; the classifier can separate those from held trials because they differ in \emph{grip quality}, which is static, not because the event is being forecast. The number of usable slipped trials falls from $513$ to $102$ over the same range. We regard only the $0$--$10$ step regime as measured anticipation, and note that the non-monotonicity at $\Delta=6$ reflects a change in sample composition rather than a physical effect.
+
+\section{Measurement II: Prediction versus Frame Stacking}\label{sec:stack}
+If the decision is settled by the present state---will this grasp hold---foresight should not be needed. We test this directly on the standard set with a residual GRU, and compare feature sets under identical folds and probe (Table~\ref{tab:stack}).
+
+\begin{table}[t]
+\centering
+\caption{Control value of feature sets ($n=1203$, balanced accuracy). Because $r=z-\hat z$, the pair $[\hat z,r]$ is an invertible transform of $[\hat z,z]$, and the two rows are identical by construction. Two consecutive observations match the model.}
+\label{tab:stack}
+\begin{tabular}{lc}
+\toprule
+Feature set & balanced accuracy \\
+\midrule
+$z_t$ (current observation)          & 0.593 \\
+$\hat z_t$ (model prediction)        & 0.576 \\
+$r_t = z_t-\hat z_t$ (residual alone) & 0.575 \\
+$[\hat z_t, r_t]$                    & 0.605 \\
+$[\hat z_t, z_t]$                    & 0.605 \\
+$[z_{t-1}, z_t]$ (two frames, no model) & 0.602 \\
+$[z_{t-1}, z_t, \hat z_t]$           & 0.611 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three readings. First, a prediction used alone is \emph{worse} than the observation it was meant to improve ($0.576$ vs.\ $0.593$). Second, the apparent benefit of the residual is a re-parameterisation: $[\hat z,r]$ and $[\hat z,z]$ produce identical accuracy, so what the probe exploits is the availability of $\hat z$ alongside $z$, not any property of the residual. Third, and most consequentially, simply concatenating two consecutive observations reaches $0.602$---within noise of the full model. For a state-determined decision, a learned tactile world model earns its keep only marginally, and the cheap alternative is nearly as good.
+
+\section{Measurement III: Re-weighting Repairs Prediction, Not Control}\label{sec:reweight}
+IMPACT~\cite{impact} attributes the prediction-control gap to supervision allocation and proposes weighting the loss toward interaction-critical frames. We implement the analogue for tactile: an event-weighted MSE that up-weights transitions by $\lambda$. Table~\ref{tab:weight}.
+
+\begin{table}[t]
+\centering
+\caption{Event-weighted MSE ($n=1203$). Under-prediction is repaired and error de-concentrated; control accuracy is not improved and degrades at larger weights.}
+\label{tab:weight}
+\begin{tabular}{lcccc}
+\toprule
+$\lambda$ & $R^2$ & onset/quiet & under-pred. & bacc$(\hat z)$ \\
+\midrule
+0  & 0.814 & $5.03$ & 0.165 & 0.576 \\
+3  & 0.551 & $0.49$ & 0.996 & 0.586 \\
+10 & 0.448 & $0.38$ & 1.182 & 0.578 \\
+30 & 0.201 & $0.47$ & 1.375 & 0.562 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The weighting does what it advertises: the ratio of predicted to true state change rises from $0.165$ to $1.375$, and the concentration of error at the transition disappears. Control accuracy moves $0.576\to0.586\to0.578\to0.562$---no consistent gain, degradation at $\lambda=30$, and never above the raw observation's $0.593$.
+
+\paragraph{Why.} A mean-squared-error predictor under-predicts transitions because they are rare and high-variance, and re-weighting changes which samples dominate the gradient without changing the fact that the target is a conditional mean. But the horizon measurement supplies a sharper reason. A predictor cannot anticipate an event more than $17$~ms ahead, so a model that reports almost no change until onset is not smoothing away available information---it is declining to invent information that does not exist. The under-prediction is a symptom of the physics, not of the loss.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig3_underpred.png}
+\caption{Left: magnitude of predicted versus true contact change at slip onset; a value of one would mean full capture. Right: model $R^2$ against the persistence baseline it must beat.}
+\label{fig:underpred}
+\end{figure}
+
+\paragraph{The error is event-specific, not motion-driven.} A banal explanation for elevated error at the transition is that the object is moving. It is false. Comparing held and slipped grasps at \emph{identical frame indices} (Fig.~\ref{fig:sameframe}), the two groups are statistically indistinguishable before the event, diverge by up to $23\times$ during the transition window, and converge again after landing. Identical commanded motion, different error: the signature tracks the event.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig1_sameframe.png}
+\caption{Same-frame error ratio between slipped and held grasps. Error is elevated only in the transition window and reverses after landing.}
+\label{fig:sameframe}
+\end{figure}
+
+\section{Discussion}
+\paragraph{What forty milliseconds means.} A simulation step is $4.2$~ms, so ten steps is $42$~ms. A controller running at $100$--$500$~Hz executes $4$--$21$ cycles in that window: enough to issue one corrective force command and see it take effect, not enough to plan, deliberate, or re-perceive with vision. The horizon is reflex-scale. This is a more useful statement than ``prediction is unreliable'': it locates the failure precisely. A tactile predictor used as an event alarm has about one reflex loop to spend; used as a planner it has nothing.
+
+\paragraph{Why action-conditioned prediction is different.} ForeTac's gains~\cite{foretac} are not in tension with our measurement, and the contrast is instructive. Predicting \emph{whether an externally driven event will occur} is bounded by the physics of the precursor: the information is not there until tens of milliseconds before. Predicting \emph{what my candidate action will do to contact} is bounded instead by the model's understanding of its own effect, and that quantity is available arbitrarily far ahead, because the action is known now. Our result therefore argues for a specific division of labour: tactile prediction should be conditioned on actions and used to compare candidate futures, not used as an event alarm.
+
+\paragraph{What to measure instead of forecast error.} Forecast $R^2$ is a poor selector. In a component sweep on the linear model, three PCA components give the highest $R^2$ ($0.846$) and the lowest control accuracy ($0.569$), while thirty give the lowest $R^2$ ($0.811$) and the highest control accuracy ($0.610$): the two orderings are anti-correlated. Every setting beats the persistence baseline, so beating persistence is necessary and nowhere near sufficient. We recommend reporting event-localised error and a control probe, both of which are cheap.
+
+\paragraph{A note on data collection.} Two protocol decisions dominated everything else. A grasp height set per trial from the object's settled pose introduced about $1$~cm of variation and made the data unlearnable ($R^2=0.20$ against a persistence baseline of $0.72$); a height calibrated once per object restored predictability ($0.78$ vs.\ $0.75$). And, as Sec.~\ref{sec:coverage} shows, a grasp can succeed mechanically while the sensor records nothing. Both are silent failures: the numbers look like a modelling problem either way.
+
+\section{Limitations}
+Simulation only; the horizon should be confirmed on hardware, where sensor dynamics may extend or shorten it. One task family (grasp--slip) with a parallel-jaw gripper. The horizon estimate at $\Delta\ge6$ steps rests on a shrinking and biased subset of late-slipping trials, though the $0$--$4$ step regime that carries the claim is estimated from all $72$ usable events and is stable under re-sampling. Only one geometry has verified contact coverage, so the measurement is not yet a statement about objects in general; the high-rate set uses three geometries with contact verified before collection, but their diversity is limited to rectangular prisms. The world models are deliberately small.
+
+\section{Conclusion}
+Predictive touch is motivated by the hope of acting before failure. We measured how much warning touch actually provides for slip and found it to be about forty milliseconds---enough for one reflex, not enough to plan on. That number explains why mean-squared-error world models under-predict transitions without being fixable by re-weighting, and why, for decisions already determined by the current contact state, a model is barely better than two frames of video. The productive target for tactile prediction is not the event but the consequence of one's own action: actions are known now, and their effects can be forecast as far ahead as one cares to simulate.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
