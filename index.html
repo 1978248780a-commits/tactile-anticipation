@@ -306,6 +306,47 @@
 
   <h3>A diagnostic we now consider mandatory</h3>
   <p>
+    <strong>Update (Dec 2): the gap was a servo problem, and it is fixed.</strong> The original
+    coverage numbers below came from a collector that used inverse kinematics with a grasp height
+    calibrated on one object and applied to all. Measuring the IK residual directly showed it to be
+    up to <strong>25&nbsp;mm</strong>&mdash;larger than the 20&times;30&nbsp;mm sensing window
+    itself&mdash;and each object needed a different height. Replacing IK with a closed-loop
+    forward-kinematics servo (0.5&nbsp;mm residual) and scanning the grasp height per object
+    recovered real contact on three of four geometries:
+  </p>
+
+  <figure>
+    <img src="assets/fig_contact_fix.png" alt="Tactile contact before and after the servo fix">
+    <figcaption>
+      <strong>Contact at the grasp instant, before and after.</strong> Same colour scale throughout
+      (1.5&nbsp;mm full scale). Left: the original collector&mdash;cylinder and tall box are blank.
+      Right: FK servo with per-object height&mdash;the same objects now press visibly into the gel.
+    </figcaption>
+  </figure>
+
+  <table>
+    <thead>
+      <tr><th>Geometry</th><th class="num">before (contact px)</th><th class="num">after</th><th class="num">after, lifted</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>box</td><td class="num">13.4%</td><td class="num"><strong>100%</strong></td><td class="num">100%</td></tr>
+      <tr class="hi"><td>cylinder</td><td class="num">0.0%</td><td class="num"><strong>50%</strong></td><td class="num">95%</td></tr>
+      <tr class="hi"><td>tall box</td><td class="num">0.2%</td><td class="num"><strong>96%</strong></td><td class="num">63%</td></tr>
+      <tr><td>plate</td><td class="num">0.0%</td><td class="num">0.0%</td><td class="num">&mdash;</td></tr>
+    </tbody>
+  </table>
+
+  <p>
+    The plate remains unsensed: at 14&nbsp;mm thick it is pushed away by the closing jaws before it
+    can be pressed into the gel, which is a grasp-strategy problem rather than an alignment one.
+    The corrected three-geometry set (300 trials) is collected; the horizon numbers on this page
+    still come from the original data and should be read with that in mind.
+  </p>
+
+  <p>
+  <em>The original diagnostic follows.</em>
+  </p>
+  <p>
     Contact coverage of the tactile frame, at the grasp instant. One geometry registers
     <strong>13.4%</strong> of pixels in contact; three register <strong>0.0&ndash;0.2%</strong>&mdash;grasped
     and lifted, but never pressed into the elastomer, so the sensor imaged nothing. A
